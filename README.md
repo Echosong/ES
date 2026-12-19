@@ -1,13 +1,13 @@
 # ES · 极简 PHP 框架
 
-> **核心不到 400 行、总共 18KB** 的 PHP MVC 框架。没有 Composer、没有构建、没有魔法 —— 下载丢进目录就能跑。
-> 适合：想彻底看懂「一个 Web 框架到底做了什么」的人、需要极轻量脚本型 Web 服务的场景、给同事讲 MVC 原理时当教材。
+> **零依赖、单入口、下载即跑**的 PHP MVC 框架（PHP 7.3+）。没有 Composer、没有构建、没有魔法 —— 克隆下来放进目录就能跑。
+> 适合：想看懂「一个 Web 框架到底做了什么」的人、内部工具与轻量 Web 服务、教学演示，以及当作小型生产项目的起点。
 
 [![Stars](https://img.shields.io/github/stars/Echosong/ES?style=flat-square&color=e3b341)](https://github.com/Echosong/ES/stargazers)
 [![Forks](https://img.shields.io/github/forks/Echosong/ES?style=flat-square)](https://github.com/Echosong/ES/network/members)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![PHP](https://img.shields.io/badge/PHP-8.0%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net)
-[![Code Size](https://img.shields.io/badge/core-~1500%20lines-brightgreen?style=flat-square)]()
+[![PHP](https://img.shields.io/badge/PHP-7.3%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net)
+[![Code Size](https://img.shields.io/badge/core-~1300%20lines-brightgreen?style=flat-square)]()
 
 <!-- 建议补一张前台/后台截图，放在 res/ 或 doc/ 下，然后替换下面这行 -->
 
@@ -15,18 +15,19 @@
 
 接触 PHP 近二十年，我用过 `laravel`、`yii`、`thinkphp`，也用过 `asp.net mvc`、`django`、`web.py`、`beego`。每个框架都很好，但在**小项目、内部工具、教学演示**这些场景里，它们都太重了。
 
-2015 年给同事分享 MVC 核心思想时我想：**如果把框架里真正必需的部分抽出来，会有多少行？** 于是有了 ES —— 五个核心文件，不到 400 行，把路由、控制器、模型、视图四件事说清楚。
+2015 年给同事分享 MVC 核心思想时我想：**如果把框架里真正必需的部分抽出来，会有多少行？** 于是有了 ES —— 最初是五个核心文件、不到 400 行，把路由、控制器、模型、视图四件事说清楚。后续为生产可用补齐了响应层、日志、安全校验与事务处理，现在的核心约 1300 行，仍然保持零依赖与足够透明。
 
 ## 特性
 
-- 🪶 **极简**：核心约 1500 有效行，零外部依赖
+- 🪶 **精简**：核心 11 个文件约 1300 有效行，零外部依赖
 - 🚫 **零依赖**：不需要 Composer，不需要 PSR 自动加载器（自带极简 autoload）
-- 🧭 **灵活路由**：`index.php/module/controller/action/param` 形式的 pathinfo 路由，支持 Apache / Nginx / 子目录部署
+- 🧭 **灵活路由**：`index.php/module/controller/action/param` 形式的 pathinfo 路由，支持 Apache / Nginx / 子目录部署；动作自动映射 `getXxx()` / `postXxx()`，并回落 `actionXxx()`
 - 🖥 **可跑 CLI**：同一份代码支持 `php index.php module controller action param` 形式的命令行调用（写定时任务很方便）
 - 🧱 **MVC 分层**：`controller` / `model` / `view` 目录即约定
 - 🔌 **插件机制**：`config.php` 里 `plugins` 数组可挂载自定义目录
-- 🛡 **生产可用**：统一响应层（`Response`）、日志系统（`Logger`，按天切分 + 保留轮转）、输入校验（`Security`）、CSRF 开关、PDO 异常模式 + 嵌套事务 + savepoint、`_where` 多运算符条件构造、分页修复
+- 🛡 **生产可用**：统一响应层（`Response`）、日志系统（`Logger`，按级别/天切分 + 保留轮转）、输入校验与 HTML 转义（`Security`）、CSRF 开关、PDO 异常模式 + 嵌套事务 savepoint、`_where` 多运算符条件构造、分页、防路径穿越/防 Host 头注入
 - 🪵 **错误处理**：`set_error_handler` + `register_shutdown_function`，生产模式不回显 SQL/堆栈，debug 模式可定位问题
+- 📦 **数据库**：`Model` 支持 MySQL 主从与 SQLite（`db.DRIVER = sqlite`，`db.SQLITE_PATH` 指向文件或 `:memory:`）
 
 ## 配置（`src/config.php`）
 
@@ -40,11 +41,13 @@
 | `baseHost` | 空 | 固定域名（防 Host 头注入），为空时回落 `HTTP_HOST` |
 | `appRoot` | `/` | 应用根路径，子目录部署填 `/es` |
 | `startSession` | `false` | 是否自动 `session_start()` |
+| `db.DRIVER` / `db.SQLITE_PATH` | `mysql`（未设置时） | 数据库驱动；设为 `sqlite` 并用 `SQLITE_PATH` 指定文件即可零配置使用 SQLite |
+| `prefix` | `tb_` | 数据表前缀 |
 | `plugins` | `['include','plugin']` | 额外自动加载目录 |
 
 ## 环境要求
 
-- PHP **8.0+**（基于 8.2 验证；使用 `match`/`str_contains`/`array_is_list` 等 8.0 特性，不再支持 7.x）
+- PHP **7.3+**（基于 7.3 与 8.2 双版本验证；`compat.php` 为 PHP 8 函数提供垫片，7.3 与 8.x 通用）
 - Web 服务器：Apache（需 `mod_rewrite`）或 Nginx
 - 可选：任意 PDO 支持的数据库（框架本身不绑定数据库）
 
@@ -58,9 +61,9 @@ cd ES
 # 2. 让 logs 可写
 mkdir -p logs && chmod 777 logs
 
-# 3. 用 PHP 内置服务器试跑（最快）
-php -S localhost:8000
-# 浏览器打开 http://localhost:8000
+# 3. 用 PHP 内置服务器试跑（最快，注意不要带 index.php 作为路由脚本）
+php -S 127.0.0.1:8000 -t .
+# 浏览器打开 http://127.0.0.1:8000
 ```
 
 ### Apache
@@ -93,6 +96,7 @@ location / {
 │   ├── config.php     # 全局配置（含 plugins 数组）
 │   ├── core/
 │   │   ├── es.php         # 启动文件：常量、配置、自动加载、路由分发
+│   │   ├── compat.php     # PHP 7.x 兼容垫片（str_contains/array_is_list 等）
 │   │   ├── env.php        # 配置读取（Env，支持点号路径与环境变量覆盖）
 │   │   ├── security.php   # 输入校验、HTML 转义、CSRF、Host 校验
 │   │   ├── logger.php     # 日志系统：按级别/天切分，轮转保留
@@ -103,36 +107,36 @@ location / {
 │   │   ├── controller.php # 控制器基类（assign/display/json/input）
 │   │   ├── model.php      # 模型基类（PDO、事务、分页、条件构造）
 │   │   └── view.php       # 视图引擎（作用域隔离渲染）
-│   ├── controller/    # 业务控制器（按 module 分子目录）
+│   ├── controller/    # 业务控制器（按 module 分子目录：web / admin / ...）
 │   ├── model/         # 业务模型（小型业务可直接写在 controller 里）
-│   └── view/          # 视图模板
-├── res/               # 静态资源
+│   └── view/          # 视图模板（按 module 分子目录）
+├── res/               # 静态资源（css / js）
 └── logs/              # 日志（需写权限）
 ```
 
 ## 五分钟上手
 
-**1）新建控制器** `src/controller/home.php`：
+**1）新建控制器** `src/controller/web/HomeController.php`（按模块分子目录，类名 = `<controller>Controller`）：
 
 ```php
 <?php
 
-class home extends Controller
+class HomeController extends Controller
 {
-    public function index()
+    public function getIndex()
     {
         $this->assign('title', 'Hello ES');
         $this->display('home/index.php');
     }
 
-    public function json()
+    public function getJson()
     {
         $this->json(['code' => 0, 'msg' => 'ok']);
     }
 }
 ```
 
-**2）新建视图** `src/view/home/index.php`：
+**2）新建视图** `src/view/web/home/index.php`（视图放 `src/view/{module}/` 下）：
 
 ```php
 <!DOCTYPE html>
@@ -150,33 +154,29 @@ class home extends Controller
 | 访问方式 | URL / 命令 |
 |---|---|
 | Web | `http://localhost:8000/home/index` |
-| CLI | `php index.php home index` |
-| 带参数 | `php index.php home index id=3` |
+| CLI | `php index.php web home index` |
+| 带参数 | `http://localhost:8000/home/index?id=3` |
 
-> 路由约定：`index.php/{module}/{controller}/{action}/{param}`。默认模块与默认控制器在 `src/config.php` 中配置。
-
-## 配置（`src/config.php`）
-
-```php
-<?php
-return [
-    'startSession' => true,   // 是否自动 session_start
-    'plugins'      => [],     // 额外自动加载目录，如 ['lib', 'ext']
-    // ... 业务配置也可直接写在这里
-];
-```
+> 路由约定：`/{module}/{controller}/{action}`，默认模块 `web` 可省略（即 `/home/index`）。动作会自动映射 `getXxx()` / `postXxx()`，找不到时回落 `actionXxx()`。模块白名单与默认值在 `src/config.php` 的 `rewrite` 中配置。
 
 ## 设计思路
 
-| 文件 | 行数级别 | 职责 |
-|---|---|---|
-| `es.php` | ~40 | 定义常量、载入配置、注册 autoload、交给 Helper |
-| `helper.php` | 最多 | 路由解析、分发、日志、错误处理（框架的心脏） |
-| `controller.php` | ~20 | 控制器基类：assign / display / json |
-| `model.php` | ~20 | 模型基类：数据库操作入口 |
-| `view.php` | ~30 | 视图渲染：把 assign 的变量提取到模板作用域 |
+| 文件 | 职责 |
+|---|---|
+| `es.php` | 启动：常量、载入配置、注册 autoload、错误处理、路由分发 |
+| `compat.php` | PHP 7.x 兼容垫片：`str_contains` / `str_starts_with` / `str_ends_with` / `array_is_list` |
+| `helper.php` | 路由解析、请求分发、输入读取（框架的心脏） |
+| `env.php` | 配置读取（`Env::get('rewrite.m')`，支持环境变量覆盖 `ES_*`） |
+| `security.php` | 输入校验、HTML 转义、CSRF、Host 校验 |
+| `response.php` | 统一响应：JSON / HTML / 重定向 / 错误 |
+| `logger.php` | 日志：按级别/天切分、轮转保留 |
+| `cli.php` | CLI 参数解析与输出 |
+| `controller.php` | 控制器基类：assign / display / json / input |
+| `model.php` | 模型基类：PDO、主从、事务 savepoint、条件构造、分页 |
+| `view.php` | 视图引擎：作用域隔离渲染 |
+| `functions.php` | 全局助手：`e()` / `csrf_field()` / `url()` / `asset()` / `old()` |
 
-**读源码的顺序建议：`index.php` → `es.php` → `helper.php`**，半小时能全部读完。
+**读源码的顺序建议：`index.php` → `es.php` → `helper.php`**。
 
 ## 常见问题（FAQ）
 
@@ -186,7 +186,10 @@ return [
 | 提示 logs 不可写 | `chmod -R 777 logs`（生产环境请改成属主为 web 用户） |
 | 想用 Composer 管理依赖 | ES 设计上不依赖 Composer，但 `index.php` 会在 `vendor/autoload.php` 存在时自动加载，可自行引入 |
 | 支持多语言（i18n）吗 | 暂未内置（对应历史 issue #1），欢迎 PR；思路是在 `helper.php` 的 `start()` 前挂载语言包 |
-| 能用于生产吗 | 可以用于轻量内部系统；大型项目建议用成熟框架。**ES 的定位是"足够小、足够透明"** |
+| 能用于生产吗 | 可以。已内置统一响应、日志轮转、输入校验、CSRF、事务 savepoint 等生产特性；大型项目仍建议用成熟框架。**ES 的定位是"足够小、足够透明"** |
+| 支持哪些数据库？ | 默认 MySQL（`mysql.master`，可选 `slave`）；SQLite 只需把配置的 `db.DRIVER` 设为 `sqlite`（`db.SQLITE_PATH` 指向文件或 `:memory:`） |
+| 生产环境要改什么？ | `src/config.php` 中 `debug` 必须为 `false`；建议设置 `baseHost` 固定域名；`startSession` 按需开启 |
+| 怎么启用 CSRF？ | 控制器加 `protected bool $csrf = true;`，表单里放 `<?= csrf_field() ?>` |
 
 ## 相关项目
 
