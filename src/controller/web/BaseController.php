@@ -13,38 +13,29 @@ Class BaseController extends Controller
     }
 
     /**
-     * 统一输出下分页
+     * 统一输出分页 HTML。
      */
-    function pager($pageArr, $param = "")
+    public function pager(array $pageArr, string $param = ''): string
     {
-        if ($param != '') {
-            $param = '&' . $param;
+        if (empty($pageArr['all_pages'])) {
+            return '';
         }
-        if (!$pageArr['all_pages']) {
-            return "";
-        }
-        $pageStr = '';
-        $pageStr .= '</span> 条记录' . ' <span>共  <span style="color: #92d2ff;">' . $pageArr['total_count'] . $pageArr['total_page'] . ' 页 </span>&nbsp; ';
-        $current = $pageArr['current_page'];
-        if ($current > 1) {
-            $pageStr .= '<a href="?page=1' . $param . '">首页</a>&nbsp;<a href="?page=' . strval($current - 1) . $param . '">上一页</a>';
-        } else {
-            $pageStr .= '<span>首页</span><span>上一页</span>';
-        }
+        $param = $param === '' ? '' : '&' . $param;
+        $current = (int)$pageArr['current_page'];
+        $totalPage = (int)$pageArr['total_page'];
+        $pageStr = '共 ' . e($pageArr['total_count']) . ' 条记录 / ' . e($totalPage) . ' 页 ';
+        $pageStr .= $current > 1
+            ? '<a href="?page=1' . e($param) . '">首页</a>&nbsp;<a href="?page=' . ($current - 1) . e($param) . '">上一页</a>'
+            : '<span>首页</span><span>上一页</span>';
         foreach ($pageArr['all_pages'] as $p) {
-            if ($p == $current) {
-                $pageStr .= '<span> &nbsp;' . strval($p) . '&nbsp;</span>';
-            } else {
-                $pageStr .= '<a href="?page=' . strval($p) . $param . '">&nbsp;' . strval($p) . '&nbsp;</a>';
-            }
+            $p = (int)$p;
+            $pageStr .= $p === $current
+                ? '<span> ' . $p . ' </span>'
+                : '<a href="?page=' . $p . e($param) . '"> ' . $p . ' </a>';
         }
-        if ($current < $pageArr['total_page']) {
-            $pageStr .= '<a href="?page=' . strval($current + 1) . $param . '">下一页</a>&nbsp;<a href="?page=1' . $param . '">末页</a>';
-        } else {
-            $pageStr .= '<span>下一页</span><span>末页</span>';
-        }
-
+        $pageStr .= $current < $totalPage
+            ? '<a href="?page=' . ($current + 1) . e($param) . '">下一页</a>&nbsp;<a href="?page=' . $totalPage . e($param) . '">末页</a>'
+            : '<span>下一页</span><span>末页</span>';
         return $pageStr;
-
     }
 }
