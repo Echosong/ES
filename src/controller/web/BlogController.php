@@ -13,7 +13,7 @@ require_once APP_DIR . '/src/db.php';
 
 class BlogController extends BaseController
 {
-    private Post $posts;
+    private $posts;
 
     public function init()
     {
@@ -142,6 +142,8 @@ class BlogController extends BaseController
      */
     private function splitTags(string $tags): array
     {
-        return array_values(array_filter(array_map('trim', explode(',', $tags)), static fn($t) => $t !== ''));
+        return array_values(array_filter(array_map('trim', explode(',', $tags)), static function ($t) {
+            return $t !== '';
+        }));
     }
 }

@@ -5,7 +5,7 @@
  */
 class BaseController extends Controller
 {
-    protected bool $csrf = true;
+    protected $csrf = true;
 
     public function init()
     {

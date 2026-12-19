@@ -7,7 +7,7 @@ require_once APP_DIR . '/src/db.php';
 
 class PostController extends BaseController
 {
-    private Post $posts;
+    private $posts;
 
     public function init()
     {
@@ -137,7 +137,9 @@ class PostController extends BaseController
         }
         $tags = trim((string)Helper::request('tags', ''));
         $tags = implode(',', array_values(array_unique(array_filter(array_map(
-            static fn($t) => preg_replace('/[\s,，]+/u', '', trim($t)),
+            static function ($t) {
+                return preg_replace('/[\s,，]+/u', '', trim($t));
+            },
             preg_split('/[,，]/u', $tags) ?: []
         )))));
         return [

@@ -1,12 +1,12 @@
 # ES · 极简 PHP 框架
 
-> **零依赖、单入口、下载即跑**的 PHP MVC 框架（PHP 8.0+）。没有 Composer、没有构建、没有魔法 —— 克隆下来放进目录就能跑。
+> **零依赖、单入口、下载即跑**的 PHP MVC 框架（PHP 7.3+）。没有 Composer、没有构建、没有魔法 —— 克隆下来放进目录就能跑。
 > 适合：想看懂「一个 Web 框架到底做了什么」的人、内部工具与轻量 Web 服务、教学演示，以及当作小型生产项目的起点。
 
 [![Stars](https://img.shields.io/github/stars/Echosong/ES?style=flat-square&color=e3b341)](https://github.com/Echosong/ES/stargazers)
 [![Forks](https://img.shields.io/github/forks/Echosong/ES?style=flat-square)](https://github.com/Echosong/ES/network/members)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![PHP](https://img.shields.io/badge/PHP-8.0%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net)
+[![PHP](https://img.shields.io/badge/PHP-7.3%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net)
 [![Code Size](https://img.shields.io/badge/core-~1300%20lines-brightgreen?style=flat-square)]()
 
 <!-- 建议补一张前台/后台截图，放在 res/ 或 doc/ 下，然后替换下面这行 -->
@@ -47,7 +47,7 @@
 
 ## 环境要求
 
-- PHP **8.0+**（基于 8.2 验证；使用 `match`/`str_contains`/`array_is_list` 等 8.0 特性，不再支持 7.x）
+- PHP **7.3+**（基于 7.3 与 8.2 双版本验证；`compat.php` 为 PHP 8 函数提供垫片，7.3 与 8.x 通用）
 - Web 服务器：Apache（需 `mod_rewrite`）或 Nginx
 - 可选：任意 PDO 支持的数据库（框架本身不绑定数据库）
 
@@ -96,6 +96,7 @@ location / {
 │   ├── config.php     # 全局配置（含 plugins 数组）
 │   ├── core/
 │   │   ├── es.php         # 启动文件：常量、配置、自动加载、路由分发
+│   │   ├── compat.php     # PHP 7.x 兼容垫片（str_contains/array_is_list 等）
 │   │   ├── env.php        # 配置读取（Env，支持点号路径与环境变量覆盖）
 │   │   ├── security.php   # 输入校验、HTML 转义、CSRF、Host 校验
 │   │   ├── logger.php     # 日志系统：按级别/天切分，轮转保留
@@ -188,6 +189,7 @@ php -S 127.0.0.1:8000 -t .    # 不要带 index.php 作为路由脚本，否则�
 | 文件 | 职责 |
 |---|---|
 | `es.php` | 启动：常量、载入配置、注册 autoload、错误处理、路由分发 |
+| `compat.php` | PHP 7.x 兼容垫片：`str_contains` / `str_starts_with` / `str_ends_with` / `array_is_list` |
 | `helper.php` | 路由解析、请求分发、输入读取（框架的心脏） |
 | `env.php` | 配置读取（`Env::get('rewrite.m')`，支持环境变量覆盖 `ES_*`） |
 | `security.php` | 输入校验、HTML 转义、CSRF、Host 校验 |
