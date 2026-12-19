@@ -7,6 +7,7 @@ date_default_timezone_set('PRC');
 $GLOBALS['ES_CONFIG'] = require(APP_PATH . '../config.php');
 defined('APP_ROOT') or define('APP_ROOT', (string)($GLOBALS['ES_CONFIG']['appRoot'] ?? '/'));
 
+require_once __DIR__ . '/compat.php';
 require_once __DIR__ . '/env.php';
 require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/logger.php';

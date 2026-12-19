@@ -6,20 +6,20 @@
 #[AllowDynamicProperties]
 class Model
 {
-    public ?array $page = null;
-    public ?string $table_name = null;
-    public ?string $view_name = null;
+    public $page = null;
+    public $table_name = null;
+    public $view_name = null;
     /** @var array<int,string>|null 允许写入的字段白名单 */
-    public ?array $fields = null;
+    public $fields = null;
 
-    private ?PDO $_master_db = null;
-    private ?PDO $_slave_db = null;
+    private $_master_db = null;
+    private $_slave_db = null;
     /** @var array<int,string> */
-    private array $sql = [];
+    private $sql = [];
     /** @var array<string,array<string,mixed>> 当前模型行数据的动态属性 */
-    private array $_model = [];
-    private static int $transLevel = 0;
-    private static ?PDO $sharedConn = null;
+    private $_model = [];
+    private static $transLevel = 0;
+    private static $sharedConn = null;
 
     public function __construct(?string $table_name = null)
     {

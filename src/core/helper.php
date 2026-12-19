@@ -8,16 +8,16 @@ Class Helper
     const FATAL_ERROR = 'fatal_error';
 
     /** @var array<string,array<int,string>> 路由上下文 */
-    private static array $route = ['m' => 'web', 'c' => 'main', 'a' => 'index'];
+    private static $route = ['m' => 'web', 'c' => 'main', 'a' => 'index'];
 
     /** @var string[] 默认模块列表（从配置读取后缓存） */
-    private static array $modules = ['web'];
+    private static $modules = ['web'];
 
     /** @var bool */
-    private static bool $booted = false;
+    private static $booted = false;
 
     /** @var array<string,string> CLI 显式路由覆盖 */
-    private static array $cliOverride = [];
+    private static $cliOverride = [];
 
     /**
      * 初始化：把配置灌进 Env，并缓存默认模块。

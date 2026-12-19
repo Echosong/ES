@@ -6,7 +6,7 @@
 class View
 {
     /** @var array<string,mixed> */
-    private array $template_vals = [];
+    private $template_vals = [];
 
     /**
      * 渲染模板文件。

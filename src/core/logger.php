@@ -16,7 +16,7 @@ class Logger
     ];
 
     /** 低于该级别的日志不写入（生产环境可调到 info 以上） */
-    private static string $minLevel = 'debug';
+    private static $minLevel = 'debug';
 
     public static function setMinLevel(string $level): void
     {

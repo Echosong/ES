@@ -7,15 +7,15 @@
 class Controller
 {
     /** @var string|null 布局模板（相对模板目录） */
-    public ?string $layout = null;
+    public $layout = null;
     /** @var bool 是否校验 CSRF（POST 请求） */
-    protected bool $csrf = false;
+    protected $csrf = false;
     /** @var array<string,mixed> 赋值给模板的变量 */
-    private array $_data = [];
-    private ?View $_v = null;
+    private $_data = [];
+    private $_v = null;
     /** @var array{m:string,c:string,a:string} */
-    public array $routes;
-    public string $template_dir = '';
+    public $routes;
+    public $template_dir = '';
 
     public function init()
     {
@@ -128,12 +128,17 @@ class Controller
         if ($value === null) {
             return $default;
         }
-        return match ($type) {
-            'int' => (int)$value,
-            'float' => (float)$value,
-            'bool' => (bool)$value,
-            'array' => is_array($value) ? $value : [$value],
-            default => is_string($value) ? trim($value) : $value,
-        };
+        switch ($type) {
+            case 'int':
+                return (int)$value;
+            case 'float':
+                return (float)$value;
+            case 'bool':
+                return (bool)$value;
+            case 'array':
+                return is_array($value) ? $value : [$value];
+            default:
+                return is_string($value) ? trim($value) : $value;
+        }
     }
 }
