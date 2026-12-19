@@ -117,6 +117,10 @@ class Model
         if (self::$sharedConn instanceof PDO) {
             return self::$sharedConn;
         }
+        if (strtolower((string)Env::get('db.DRIVER', 'mysql')) === 'sqlite') {
+            self::$sharedConn = self::createPdo((array)Env::get('db', []));
+            return self::$sharedConn;
+        }
         $config = Env::get('mysql.master', []);
         if (empty($config)) {
             throw new RuntimeException('Database master config is missing');
@@ -132,6 +136,15 @@ class Model
      */
     private static function createPdo(array $config): PDO
     {
+        $driver = strtolower((string)($config['DRIVER'] ?? 'mysql'));
+        $options = [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ];
+        if ($driver === 'sqlite') {
+            return new PDO('sqlite:' . ($config['SQLITE_PATH'] ?? ':memory:'), null, null, $options);
+        }
+        $options[PDO::ATTR_EMULATE_PREPARES] = false;
         $dsn = sprintf(
             'mysql:host=%s;port=%s;dbname=%s;charset=%s',
             $config['MYSQL_HOST'] ?? '127.0.0.1',
@@ -143,12 +156,16 @@ class Model
             $dsn,
             (string)($config['MYSQL_USER'] ?? ''),
             (string)($config['MYSQL_PASS'] ?? ''),
-            [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES => false,
-            ]
+            $options
         );
+    }
+
+    /**
+     * 注入自定义 PDO 连接（测试或 sqlite 场景用）。
+     */
+    public static function useConnection(PDO $pdo): void
+    {
+        self::$sharedConn = $pdo;
     }
 
     /**

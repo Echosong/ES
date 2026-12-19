@@ -1,61 +1,23 @@
 <?php
 
-
+/**
+ * 前台默认控制器：首页跳转到博客列表。
+ */
 class MainController extends BaseController
 {
-    public function getLogin()
+    public function getIndex(): void
     {
-
-    }
-
-    private function uplod()
-    {
-
+        Response::redirect(Helper::url('blog', 'index'));
     }
 
     /**
-     * 测试分页
+     * 初始化 SQLite 数据（CLI：php index.php web main initdb）。
      */
-    public function getPage(){
-        $userDb = new Model('category');
-        $page = Helper::request('page', 0);
-        $users = $userDb->findAll('', 'id desc',  'id,name', [$page, 20]);
-        Helper::responseJson([$users, $userDb->page ]);
-    }
-
-    public function getIndex()
+    public function getInitdb(): void
     {
-
-        $this->display('default.php');
+        require_once APP_DIR . '/src/db.php';
+        db_bootstrap();
+        $count = (new Post())->findCount([]);
+        Cli::line("blog db ready, posts={$count}");
     }
-
-    public function postIndex()
-    {
-        //sleep(6);
-       var_dump($_REQUEST);
-    }
-
-    public function getTest()
-    {
-        $userDb = new Model('user');
-        $id = $userDb->create([
-            [
-                'username' => 'admin6',
-                'password' => 'password1',
-                'login_count' => 1,
-                '#last_time' => 'CURRENT_TIMESTAMP()'
-            ],
-            [
-                'username' => 'admin8',
-                'password' => 'password1',
-                'login_count' => 1,
-                '#last_time' => 'CURRENT_TIMESTAMP()'
-            ]
-        ]);
-        echo $userDb->update(['id' => 1],
-            ['+login_count' => 10, "#email" => 'uuid()']);
-
-    }
-
-
 }

@@ -14,7 +14,7 @@ $config = array(
     'appRoot' => '/', // 应用根路径，子目录部署时形如 '/es'
     'logPath' => 'logs', //日志路径，请保证路径权限可写
     'logKeepDays' => 7,
-    'startSession' => false, //session 默认不开启
+    'startSession' => true, // blog demo 登录需要 session
     'limitMax' => 1000, //保护数据库以免一失误导致大查询
     'baseHost' => '', // 为空时回落 HTTP_HOST；生产建议固定域名，防 Host 头注入
 );
@@ -39,6 +39,11 @@ $dbb = array(
             'MYSQL_PASS' => '123456',
             'MYSQL_CHARSET' => 'utf8mb4',
         ]
+    ],
+    // blog demo 使用 SQLite，零配置可直接跑；切换 MySQL 时把 DRIVER 改回 mysql
+    'db' => [
+        'DRIVER' => 'sqlite',
+        'SQLITE_PATH' => (defined('APP_DIR') ? APP_DIR : dirname(__DIR__)) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'blog.sqlite',
     ],
     'prefix' => 'tb_',
 );

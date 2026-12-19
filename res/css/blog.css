@@ -1,0 +1,68 @@
+/* ES Blog demo 样式 */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #222; background: #f6f7f9; font-size: 15px; line-height: 1.7; }
+a { color: #1677ff; text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.container { width: 100%; max-width: 880px; margin: 0 auto; padding: 0 20px; }
+.container.narrow { max-width: 720px; }
+
+.site-header { background: #fff; border-bottom: 1px solid #eee; }
+.site-header .container { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+.site-header .logo { font-size: 18px; font-weight: 700; color: #111; }
+.site-header nav { display: flex; gap: 16px; align-items: center; font-size: 14px; }
+.site-header nav a { color: #555; }
+
+main.container { padding-top: 28px; padding-bottom: 48px; }
+h1 { font-size: 24px; margin: 0 0 20px; }
+
+.post-card { background: #fff; border: 1px solid #eaeaea; border-radius: 8px; padding: 18px 20px; margin-bottom: 16px; }
+.post-card h2 { margin: 0 0 8px; font-size: 18px; }
+.post-card h2 a { color: #111; }
+.meta { color: #999; font-size: 13px; display: flex; gap: 12px; margin-bottom: 8px; }
+.excerpt { margin: 0; color: #555; }
+
+.post-detail { background: #fff; border: 1px solid #eaeaea; border-radius: 8px; padding: 24px; }
+.post-detail h1 { margin: 0 0 8px; }
+.post-detail .content { margin-top: 16px; white-space: normal; }
+
+.pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 24px; color: #666; }
+.empty { color: #999; padding: 24px 0; }
+
+.toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.toolbar h1 { margin: 0; }
+
+.table { width: 100%; background: #fff; border-collapse: collapse; border: 1px solid #eaeaea; border-radius: 8px; overflow: hidden; }
+.table th, .table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
+.table th { background: #fafafa; font-weight: 600; color: #555; }
+.table tr:last-child td { border-bottom: none; }
+.table .actions { display: flex; gap: 10px; align-items: center; }
+.table .actions form { display: inline; margin: 0; }
+
+.tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; }
+.tag-green { background: #e8f7ee; color: #1e8e3e; }
+.tag-gray { background: #f1f1f1; color: #888; }
+
+.link-danger { background: none; border: none; color: #e5484d; cursor: pointer; padding: 0; font-size: 14px; }
+.link-danger:hover { text-decoration: underline; }
+
+.btn { display: inline-block; padding: 8px 16px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; color: #333; font-size: 14px; cursor: pointer; }
+.btn:hover { border-color: #1677ff; color: #1677ff; text-decoration: none; }
+.btn-primary { background: #1677ff; border-color: #1677ff; color: #fff; }
+.btn-primary:hover { color: #fff; opacity: .9; }
+
+.form-card { background: #fff; border: 1px solid #eaeaea; border-radius: 8px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.form-card label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #444; }
+.form-card input[type="text"], .form-card textarea, .form-card select { width: 100%; padding: 8px 10px; border: 1px solid #d9d9d9; border-radius: 6px; font-size: 14px; font-family: inherit; }
+.form-card textarea { resize: vertical; }
+.form-actions { display: flex; gap: 12px; }
+
+.error { background: #fff1f0; border: 1px solid #ffccc7; color: #c0392b; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; }
+
+.login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #f6f7f9; }
+.login-box { width: 340px; background: #fff; border: 1px solid #eaeaea; border-radius: 10px; padding: 28px; }
+.login-box h1 { font-size: 20px; margin-bottom: 18px; }
+.login-box form { display: flex; flex-direction: column; gap: 14px; }
+.login-box label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #444; }
+.login-box input { padding: 8px 10px; border: 1px solid #d9d9d9; border-radius: 6px; font-size: 14px; }
+.hint { color: #999; font-size: 13px; margin-top: 14px; }

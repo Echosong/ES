@@ -30,9 +30,9 @@ if (!function_exists('url')) {
      *
      * @param array<string,mixed> $param
      */
-    function url(string $c = '', string $a = '', array $param = []): string
+    function url(string $c = '', string $a = '', array $param = [], string $module = ''): string
     {
-        return Helper::url($c, $a, $param);
+        return Helper::url($c, $a, $param, $module);
     }
 }
 

@@ -48,12 +48,13 @@ Class Helper
     /**
      * 生成 URL。
      *
-     * @param string $c 控制器
-     * @param string $a 动作
-     * @param array  $param 查询参数
+     * @param string $c      控制器
+     * @param string $a      动作
+     * @param array  $param  查询参数
+     * @param string $module 模块（可选，默认当前模块）
      * @return string
      */
-    public static function url($c = '', $a = '', array $param = array()): string
+    public static function url($c = '', $a = '', array $param = array(), string $module = ''): string
     {
         $rewrite = Env::get('rewrite', array());
         $c = $c === '' || $c === null ? ($rewrite['c'] ?? 'main') : $c;
@@ -65,7 +66,7 @@ Class Helper
         if (!$host) {
             $host = 'localhost';
         }
-        $module = self::$route['m'] ?: ($rewrite['m'][0] ?? 'web');
+        $module = $module !== '' ? $module : (self::$route['m'] ?: ($rewrite['m'][0] ?? 'web'));
         $isRewrite = !empty($rewrite['isRewrite']);
 
         if ($isRewrite) {
