@@ -1,22 +1,15 @@
 <?php
 /**
- * Created by PhpStorm.
- * User: echosong
- * Date: 2017/9/10
- * Time: 12:21
+ * CLI 示例控制器：
+ *   php index.php shell main index "自定义参数"
  */
 
 class MainController extends BaseController
 {
-    /**
-     * php 脚本运行 php index.php shell main index "自定义参数"
-     */
-    public function actionIndex()
+    public function actionIndex(): void
     {
-        while (true){
-            //todo
-            echo "fdsfdsfds";
-            sleep(1);
-        }
+        $args = Cli::parse($GLOBALS['argv'] ?? []);
+        Cli::line('shell main index started, args=' . json_encode($args, JSON_UNESCAPED_UNICODE));
+        Cli::line('exit');
     }
 }

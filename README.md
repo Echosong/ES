@@ -6,8 +6,8 @@
 [![Stars](https://img.shields.io/github/stars/Echosong/ES?style=flat-square&color=e3b341)](https://github.com/Echosong/ES/stargazers)
 [![Forks](https://img.shields.io/github/forks/Echosong/ES?style=flat-square)](https://github.com/Echosong/ES/network/members)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![PHP](https://img.shields.io/badge/PHP-7.4%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net)
-[![Code Size](https://img.shields.io/badge/core-%3C400%20lines-brightgreen?style=flat-square)]()
+[![PHP](https://img.shields.io/badge/PHP-8.0%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net)
+[![Code Size](https://img.shields.io/badge/core-~1500%20lines-brightgreen?style=flat-square)]()
 
 <!-- 建议补一张前台/后台截图，放在 res/ 或 doc/ 下，然后替换下面这行 -->
 
@@ -19,17 +19,32 @@
 
 ## 特性
 
-- 🪶 **极简**：核心 5 个文件 < 400 行，总大小 18KB
+- 🪶 **极简**：核心约 1500 有效行，零外部依赖
 - 🚫 **零依赖**：不需要 Composer，不需要 PSR 自动加载器（自带极简 autoload）
-- 🧭 **灵活路由**：`index.php/module/controller/action/param` 形式的 pathinfo 路由，支持 Apache / Nginx
+- 🧭 **灵活路由**：`index.php/module/controller/action/param` 形式的 pathinfo 路由，支持 Apache / Nginx / 子目录部署
 - 🖥 **可跑 CLI**：同一份代码支持 `php index.php module controller action param` 形式的命令行调用（写定时任务很方便）
 - 🧱 **MVC 分层**：`controller` / `model` / `view` 目录即约定
 - 🔌 **插件机制**：`config.php` 里 `plugins` 数组可挂载自定义目录
-- 🪵 **自带错误处理**：`set_error_handler` + `register_shutdown_function` 记录 fatal error 到 `logs/`
+- 🛡 **生产可用**：统一响应层（`Response`）、日志系统（`Logger`，按天切分 + 保留轮转）、输入校验（`Security`）、CSRF 开关、PDO 异常模式 + 嵌套事务 + savepoint、`_where` 多运算符条件构造、分页修复
+- 🪵 **错误处理**：`set_error_handler` + `register_shutdown_function`，生产模式不回显 SQL/堆栈，debug 模式可定位问题
+
+## 配置（`src/config.php`）
+
+| 配置项 | 默认 | 说明 |
+|---|---|---|
+| `rewrite.m` | `['web','admin','app','api']` | 模块白名单，首项为默认模块 |
+| `rewrite.isRewrite` | `true` | 是否开启 rewrite（伪静态） |
+| `debug` | `false` | 调试模式：为 true 时输出详细错误（生产务必 false） |
+| `logPath` / `logKeepDays` | `logs` / `7` | 日志目录与保留天数 |
+| `limitMax` | `1000` | 单次查询最大行数保护 |
+| `baseHost` | 空 | 固定域名（防 Host 头注入），为空时回落 `HTTP_HOST` |
+| `appRoot` | `/` | 应用根路径，子目录部署填 `/es` |
+| `startSession` | `false` | 是否自动 `session_start()` |
+| `plugins` | `['include','plugin']` | 额外自动加载目录 |
 
 ## 环境要求
 
-- PHP **7.4+**（推荐 8.x；PHP 5.6 理论可用但未测试）
+- PHP **8.0+**（基于 8.2 验证；使用 `match`/`str_contains`/`array_is_list` 等 8.0 特性，不再支持 7.x）
 - Web 服务器：Apache（需 `mod_rewrite`）或 Nginx
 - 可选：任意 PDO 支持的数据库（框架本身不绑定数据库）
 
@@ -78,10 +93,16 @@ location / {
 │   ├── config.php     # 全局配置（含 plugins 数组）
 │   ├── core/
 │   │   ├── es.php         # 启动文件：常量、配置、自动加载、路由分发
-│   │   ├── helper.php     # 流程核心：路由解析、请求分发、日志、错误处理
-│   │   ├── controller.php # 控制器基类
-│   │   ├── model.php      # 模型基类
-│   │   └── view.php       # 视图引擎
+│   │   ├── env.php        # 配置读取（Env，支持点号路径与环境变量覆盖）
+│   │   ├── security.php   # 输入校验、HTML 转义、CSRF、Host 校验
+│   │   ├── logger.php     # 日志系统：按级别/天切分，轮转保留
+│   │   ├── response.php   # 统一响应层（JSON / HTML / 重定向 / 错误）
+│   │   ├── cli.php        # CLI 辅助（参数解析、退出码）
+│   │   ├── helper.php     # 流程核心：路由解析、请求分发、错误处理
+│   │   ├── functions.php  # 全局助手：e()/csrf_field()/url()/asset()/old()
+│   │   ├── controller.php # 控制器基类（assign/display/json/input）
+│   │   ├── model.php      # 模型基类（PDO、事务、分页、条件构造）
+│   │   └── view.php       # 视图引擎（作用域隔离渲染）
 │   ├── controller/    # 业务控制器（按 module 分子目录）
 │   ├── model/         # 业务模型（小型业务可直接写在 controller 里）
 │   └── view/          # 视图模板

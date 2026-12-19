@@ -1,400 +1,565 @@
 <?php
 
+/**
+ * 模型基类：PDO 查询封装，支持条件数组、事务、分页与读写分离。
+ */
+#[AllowDynamicProperties]
 class Model
 {
-    public $page;
-    public $table_name;
-    public $view_name;
-    public $fields;
-    private $_model;
+    public ?array $page = null;
+    public ?string $table_name = null;
+    public ?string $view_name = null;
+    /** @var array<int,string>|null 允许写入的字段白名单 */
+    public ?array $fields = null;
 
-    private $_master_db;
-    private $_slave_db;
-    private $sql = array();
+    private ?PDO $_master_db = null;
+    private ?PDO $_slave_db = null;
+    /** @var array<int,string> */
+    private array $sql = [];
+    /** @var array<string,array<string,mixed>> 当前模型行数据的动态属性 */
+    private array $_model = [];
+    private static int $transLevel = 0;
+    private static ?PDO $sharedConn = null;
 
-    public function __construct($table_name = null)
+    public function __construct(?string $table_name = null)
     {
-        global $GLOBALS;
+        $prefix = (string)Env::get('prefix', '');
         if ($table_name) {
-            $this->table_name = $GLOBALS['prefix'] . $table_name;
+            $this->table_name = $prefix . $table_name;
         }
         if (empty($this->table_name)) {
             $this->table_name = $this->view_name;
-        } else {
-            if (substr($this->table_name, 0, strlen($GLOBALS['prefix'])) != $GLOBALS['prefix']) {
-                $this->table_name = $GLOBALS['prefix'] . $this->table_name;
-            }
+        } elseif ($prefix !== '' && !str_starts_with($this->table_name, $prefix)) {
+            $this->table_name = $prefix . $this->table_name;
         }
     }
-    /** 开启事务并处理业务 */
-    public static function transaction( $fn){
+
+    public function __get(string $name)
+    {
+        return $this->_model[$name] ?? null;
+    }
+
+    public function __set(string $name, $value): void
+    {
+        $this->_model[$name] = $value;
+    }
+
+    public function __isset(string $name): bool
+    {
+        return isset($this->_model[$name]);
+    }
+
+    /**
+     * 事务封装：回调内抛异常自动回滚。
+     *
+     * @param callable $fn 接收 PDO 连接
+     * @return mixed
+     */
+    public static function transaction(callable $fn)
+    {
         $db = self::startTrans();
         try {
-            $res = $fn();
-            $db->commit();
-            return $res;
-        }catch (Throwable $e){
-            $db->rollback();
-            $code = $e->getCode();
-            if($code == 0){
-                $code = 500;
-            }
-            Helper::responseJson($e->getMessage(),$code);
+            $result = $fn($db);
+            self::commitTrans();
+            return $result;
+        } catch (Throwable $e) {
+            self::rollbackTrans();
+            throw $e;
         }
     }
 
-
-    public function __get($name)
+    public static function startTrans(): PDO
     {
-        if (empty($this->_model[$name])) {
-            return null;
+        $db = self::connection();
+        if (self::$transLevel === 0) {
+            $db->beginTransaction();
         } else {
-            return $this->_model[$name];
+            // 嵌套事务使用 savepoint
+            $db->exec('SAVEPOINT trans_' . self::$transLevel);
         }
-    }
-
-    public static function startTrans(){
-        $db = $GLOBALS['mysql_instances']['default'];
-        if($db == null){
-            $db = (new Model())->setDB();
-        }
-        $db->beginTransaction();
+        self::$transLevel++;
         return $db;
     }
-    public function findAll($conditions = array(), $sort = null, $fields = '*', $limit = null)
+
+    public static function commitTrans(): void
     {
-        $sort = !empty($sort) ? ' ORDER BY ' . $sort : '';
-        $conditions = $this->_where($conditions);
-        $sql = ' FROM ' . $this->table_name . $conditions["_where"];
-        if (is_array($limit)) {
-            $total = $this->query('SELECT COUNT(*) as M_COUNTER ' . $sql, $conditions["_bindParams"]);
-            $limit = $limit + array(1, 20, 10);
-            $limit = $this->pager($limit[0], $limit[1], $limit[2], $total[0]['M_COUNTER']);
-            $limit = empty($limit) ? '' : ' LIMIT ' . $limit['offset'] . ',' . $limit['limit'];
-        } else {
-            $limit_max = empty($GLOBALS["limitMax"]) ?1000: $GLOBALS['limitMax']  ;
-            if (empty($limit)) {
-                $limit = " LIMIT {$limit_max}";
-            } else {
-                $limit = intval($limit_max) < $limit ? " LIMIT {$limit_max} " : " LIMIT {$limit} ";
+        $db = self::connection();
+        self::$transLevel--;
+        if (self::$transLevel <= 0) {
+            self::$transLevel = 0;
+            if ($db->inTransaction()) {
+                $db->commit();
             }
-        }
-        $_data = $this->query('SELECT ' . $fields . $sql . $sort . $limit, $conditions["_bindParams"]);
-        if ($_data == null) {
-            return [];
         } else {
-            return $_data;
+            $db->exec('RELEASE SAVEPOINT trans_' . self::$transLevel);
         }
     }
 
-    public function find($conditions = array(), $sort = null, $fields = '*')
+    public static function rollbackTrans(): void
     {
+        $db = self::connection();
+        $level = max(self::$transLevel - 1, 0);
+        self::$transLevel = $level;
+        if ($level === 0) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+        } else {
+            $db->exec('ROLLBACK TO SAVEPOINT trans_' . $level);
+        }
+    }
 
+    /**
+     * 获取共享 master 连接。
+     */
+    public static function connection(): PDO
+    {
+        if (self::$sharedConn instanceof PDO) {
+            return self::$sharedConn;
+        }
+        $config = Env::get('mysql.master', []);
+        if (empty($config)) {
+            throw new RuntimeException('Database master config is missing');
+        }
+        self::$sharedConn = self::createPdo($config);
+        return self::$sharedConn;
+    }
+
+    /**
+     * 创建 PDO 连接。
+     *
+     * @param array<string,mixed> $config
+     */
+    private static function createPdo(array $config): PDO
+    {
+        $dsn = sprintf(
+            'mysql:host=%s;port=%s;dbname=%s;charset=%s',
+            $config['MYSQL_HOST'] ?? '127.0.0.1',
+            $config['MYSQL_PORT'] ?? '3306',
+            $config['MYSQL_DB'] ?? '',
+            $config['MYSQL_CHARSET'] ?? 'utf8mb4'
+        );
+        return new PDO(
+            $dsn,
+            (string)($config['MYSQL_USER'] ?? ''),
+            (string)($config['MYSQL_PASS'] ?? ''),
+            [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ]
+        );
+    }
+
+    /**
+     * 查询列表。
+     *
+     * @param mixed      $conditions 条件数组/原始 WHERE 字符串/null
+     * @param string|null $sort       ORDER BY 子句
+     * @param string      $fields     查询字段
+     * @param mixed       $limit      整数或 [page, size, scope]
+     * @return array<int,array<string,mixed>>
+     */
+    public function findAll($conditions = [], ?string $sort = null, string $fields = '*', $limit = null): array
+    {
+        $built = $this->_where($conditions);
+        $sql = ' SELECT ' . $fields . ' FROM ' . $this->table_name . $built['_where'];
+        if (!empty($sort)) {
+            $sql .= ' ORDER BY ' . $sort;
+        }
+        if (is_array($limit)) {
+            $total = $this->query('SELECT COUNT(*) AS M_COUNTER FROM ' . $this->table_name . $built['_where'], $built['_bindParams']);
+            $limit = $limit + [1, 20, 10];
+            $pager = $this->pager((int)$limit[0], (int)$limit[1], (int)$limit[2], (int)($total[0]['M_COUNTER'] ?? 0));
+            if (empty($pager)) {
+                return [];
+            }
+            $sql .= ' LIMIT ' . (int)$pager['offset'] . ',' . (int)$pager['limit'];
+        } else {
+            $max = Env::int('limitMax', 1000);
+            $given = $limit === null || $limit === '' ? null : (int)$limit;
+            $sql .= ' LIMIT ' . ($given === null ? $max : min($given, $max));
+        }
+        $data = $this->query($sql, $built['_bindParams']);
+        return $data ?? [];
+    }
+
+    /**
+     * 查询单条。
+     */
+    public function find($conditions = [], ?string $sort = null, string $fields = '*')
+    {
         $res = $this->findAll($conditions, $sort, $fields, 1);
         if (!empty($res)) {
             $this->_model = array_pop($res);
             return $this->_model;
-        } else {
-            return false;
         }
+        return false;
     }
 
-    public function update($conditions, $row)
+    /**
+     * 更新记录。
+     *
+     * @param mixed $conditions
+     * @param array $row 支持 '+field'、'-field'、'*field'、'/field' 运算与 '#field' 原始表达式
+     * @return int 影响行数
+     */
+    public function update($conditions, array $row): int
     {
-        $values = [];
         Helper::filterFields($row, $this->fields);
+        $set = [];
+        $values = [];
         foreach ($row as $k => $v) {
+            $k = (string)$k;
             $op = substr($k, 0, 1);
-            if ($op == "+" || $op == "-" || $op == "*" || $op == "/") {
-                $k = substr($k, 1);
-                $set_value[] = '`' . $k . "`= {$k}{$op}{$v}";
+            if (in_array($op, ['+', '-', '*', '/'], true)) {
+                $col = substr($k, 1);
+                if (!Security::isColumn($col)) {
+                    throw new InvalidArgumentException("Invalid column: {$col}");
+                }
+                $num = (float)$v;
+                $param = ':M_OP_' . $col;
+                $set[] = "`{$col}` = `{$col}` {$op} {$param}";
+                $values[$param] = $num;
                 continue;
             }
-
-            if (strpos($k, '#') === 0) {
-
-                $set_value[] = '`' . substr($k, 1) . "`=" . $v;
+            if ($op === '#') {
+                $col = substr($k, 1);
+                if (!Security::isColumn($col)) {
+                    throw new InvalidArgumentException("Invalid column: {$col}");
+                }
+                $set[] = "`{$col}` = {$v}";
                 continue;
             }
-            $values[":M_UPDATE_" . $k] = str_ireplace('</script>','', $v);
-            $set_value[] = '`' . $k . "`=" . ":M_UPDATE_" . $k;
+            if (!Security::isColumn($k)) {
+                throw new InvalidArgumentException("Invalid column: {$k}");
+            }
+            $param = ':M_UPDATE_' . $k;
+            $values[$param] = $v;
+            $set[] = "`{$k}` = {$param}";
         }
-        //  var_dump($values);
-        $conditions = $this->_where($conditions);
-        return $this->execute("UPDATE " . $this->table_name . " SET " . implode(', ',
-                                                                                $set_value) . $conditions["_where"],
-                              $conditions["_bindParams"] + $values);
+        if (empty($set)) {
+            return 0;
+        }
+        $built = $this->_where($conditions);
+        return $this->execute('UPDATE ' . $this->table_name . ' SET ' . implode(', ', $set) . $built['_where'], $values + $built['_bindParams']);
     }
 
-    public function delete($conditions)
+    public function delete($conditions): int
     {
-        $conditions = $this->_where($conditions);
-        return $this->execute("DELETE FROM " . $this->table_name . $conditions["_where"], $conditions["_bindParams"]);
+        $built = $this->_where($conditions);
+        return $this->execute('DELETE FROM ' . $this->table_name . $built['_where'], $built['_bindParams']);
     }
 
-    public function create($rows)
+    /**
+     * 插入记录，支持单条或批量。返回自增 ID（批量时返回首条插入 ID）。
+     *
+     * @param array $rows
+     * @return string
+     */
+    public function create(array $rows): string
     {
-        $keys = [];
-        $stack = [];
-        $map = [];
-        if (empty($rows[0])) {
+        if (empty($rows) || !is_array($rows)) {
+            return '0';
+        }
+        if (!isset($rows[0]) || !is_array($rows[0])) {
             $rows = [$rows];
         }
-        foreach ($rows as $key => $row) {
+        foreach ($rows as $i => $row) {
             Helper::filterFields($row, $this->fields);
-            $rows[$key] = $row;
+            $rows[$i] = $row;
         }
+        $keys = [];
         foreach ($rows[0] as $k => $v) {
-            if (strpos($k, '#') === 0) {
-                $k = substr($k, 1);
+            if (str_starts_with((string)$k, '#')) {
+                $k = substr((string)$k, 1);
+            }
+            if (!Security::isColumn($k)) {
+                throw new InvalidArgumentException("Invalid column: {$k}");
             }
             $keys[] = "`{$k}`";
         }
-        foreach ($rows as $key => $row) {
+        $stack = [];
+        $map = [];
+        foreach ($rows as $rowIndex => $row) {
             $values = [];
             foreach ($row as $k => $v) {
-                if (strpos($k, '#') === 0) {
+                if (str_starts_with((string)$k, '#')) {
                     $values[] = $v;
                     continue;
                 }
-                $map_key = ":{$k}_{$key}";
-                $values[] = $map_key;
-                $map[$map_key] = str_ireplace('</script>','', $v);
+                $param = ':M_' . $k . '_' . $rowIndex;
+                $values[] = $param;
+                $map[$param] = $v;
             }
-            $stack[] = '(' . implode($values, ', ') . ')';
+            $stack[] = '(' . implode(', ', $values) . ')';
         }
-        $sql = "INSERT INTO " . $this->table_name . " (" . implode(', ', $keys) . ") VALUES " . implode(', ',
-                                                                                                        $stack);
+        $sql = 'INSERT INTO ' . $this->table_name . ' (' . implode(', ', $keys) . ') VALUES ' . implode(', ', $stack);
         $this->execute($sql, $map);
-        return $this->_master_db->lastInsertId();
+        return $this->master()->lastInsertId();
     }
 
-    public function findCount($conditions)
+    public function findCount($conditions): int
     {
-        $conditions = $this->_where($conditions);
-        $count = $this->query("SELECT COUNT(*) AS M_COUNTER FROM " . $this->table_name . $conditions["_where"],
-                              $conditions["_bindParams"]);
-        return isset($count[0]['M_COUNTER']) && $count[0]['M_COUNTER'] ? $count[0]['M_COUNTER'] : 0;
+        $built = $this->_where($conditions);
+        $count = $this->query('SELECT COUNT(*) AS M_COUNTER FROM ' . $this->table_name . $built['_where'], $built['_bindParams']);
+        return (int)($count[0]['M_COUNTER'] ?? 0);
     }
 
-    public function findSum($conditions, $field)
+    public function findSum($conditions, string $field)
     {
-        $conditions = $this->_where($conditions);
-        $sum = $this->query("SELECT sum({$field}) AS M_COUNTER FROM " . $this->table_name . $conditions["_where"],
-                            $conditions["_bindParams"]);
-        return isset($sum[0]['M_COUNTER']) && $sum[0]['M_COUNTER'] ? $sum[0]['M_COUNTER'] : 0;
+        if (!Security::isColumn($field)) {
+            throw new InvalidArgumentException("Invalid field: {$field}");
+        }
+        $built = $this->_where($conditions);
+        $sum = $this->query("SELECT SUM(`{$field}`) AS M_COUNTER FROM " . $this->table_name . $built['_where'], $built['_bindParams']);
+        return $sum[0]['M_COUNTER'] ?? 0;
     }
 
-    public function dumpSql()
+    /**
+     * @return array<int,string>
+     */
+    public function dumpSql(): array
     {
         return $this->sql;
     }
 
-    public function pager($page, $pageSize = 10, $scope = 10, $total)
+    /**
+     * 分页计算。
+     *
+     * @return array<string,mixed>
+     */
+    public function pager($page, $pageSize = 10, $scope = 10, $total = 0): array
     {
-        $this->page = null;
-        if ($total > $pageSize) {
-            $total_page = ceil($total / $pageSize);
-            $page = min(intval(max($page, 1)), $total);
-            $this->page = array(
-                'total_count' => $total,
-                'page_size' => $pageSize,
-                'total_page' => $total_page,
-                'first_page' => 1,
-                'prev_page' => ((1 == $page) ? 1 : ($page - 1)),
-                'next_page' => (($page == $total_page) ? $total_page : ($page + 1)),
-                'last_page' => $total_page,
-                'current_page' => $page,
-                'all_pages' => array(),
-                'offset' => ($page - 1) * $pageSize,
-                'limit' => $pageSize,
-            );
-            $scope = (int)$scope;
-            if ($total_page <= $scope) {
-                $this->page['all_pages'] = range(1, $total_page);
-            } elseif ($page <= $scope / 2) {
-                $this->page['all_pages'] = range(1, $scope);
+        $page = max(1, (int)$page);
+        $pageSize = max(1, (int)$pageSize);
+        $scope = max(1, (int)$scope);
+        $total = max(0, (int)$total);
+        $totalPage = $total > 0 ? (int)ceil($total / $pageSize) : 1;
+        $page = min($page, $totalPage);
+
+        $allPages = [];
+        if ($totalPage > 1) {
+            if ($totalPage <= $scope) {
+                $allPages = range(1, $totalPage);
+            } elseif ($page <= (int)ceil($scope / 2)) {
+                $allPages = range(1, $scope);
             } else {
-                $this->page['all_pages'] = range($page - $scope / 2, min($page + $scope / 2 - 1, $total_page));
+                $start = max(1, $page - (int)floor($scope / 2));
+                $end = min($totalPage, $start + $scope - 1);
+                $allPages = range($start, $end);
             }
-        }else{
-            $this->page = array(
-                'total_count' => $total,
-                'page_size' => $pageSize,
-                'total_page' => 1,
-                'first_page' => 1,
-                'prev_page' => 1,
-                'next_page' => 1,
-                'last_page' => 1,
-                'current_page' => $page,
-                'all_pages' => array(),
-                'offset' => ($page - 1) * $pageSize,
-                'limit' => $pageSize,
-            );
         }
+
+        $this->page = [
+            'total_count' => $total,
+            'page_size' => $pageSize,
+            'total_page' => $totalPage,
+            'first_page' => 1,
+            'prev_page' => max(1, $page - 1),
+            'next_page' => min($page + 1, $totalPage),
+            'last_page' => $totalPage,
+            'current_page' => $page,
+            'all_pages' => $allPages,
+            'offset' => ($page - 1) * $pageSize,
+            'limit' => $pageSize,
+        ];
         return $this->page;
     }
 
-    public function query($sql, $params = array())
+    /**
+     * @param array<string,mixed> $params
+     * @return array<int,array<string,mixed>>
+     */
+    public function query(string $sql, array $params = []): array
     {
-
         return $this->execute($sql, $params, true);
     }
 
-    public function execute($sql, $params = array(), $is_query = false)
+    /**
+     * 执行 SQL。查询走 slave（若已配置），写走 master。
+     *
+     * @param array<string,mixed> $params
+     * @return array<int,array<string,mixed>>|int
+     */
+    public function execute(string $sql, array $params = [], bool $isQuery = false)
     {
         $this->sql[] = $sql;
-        if ($is_query && is_object($this->_slave_db)) {
-            $sth = $this->_slave_db->prepare($sql);
-        } else {
-            if (!($this->_master_db)) {
-                $this->setDB('default');
+        $pdo = ($isQuery && $this->_slave_db instanceof PDO) ? $this->_slave_db : $this->master();
+
+        try {
+            $sth = $pdo->prepare($sql);
+            foreach ($params as $key => $value) {
+                $name = is_int($key) ? $key + 1 : (str_starts_with((string)$key, ':') ? (string)$key : ':' . $key);
+                $sth->bindValue($name, $value, $this->pdoType($value));
             }
-            if (empty($this->_master_db)) {
-                return ;
-            }
-            $sth = $this->_master_db->prepare($sql);
-        }
-
-
-        if (is_array($params) && !empty($params)) {
-            foreach ($params as $k => &$v) {
-                $sth->bindParam($k, $v);
-            }
-        }
-
-        $bool = $sth->execute();
-        if ($bool) {
-            return $is_query ? $sth->fetchAll(PDO::FETCH_ASSOC) : $sth->rowCount();
-        }
-        $err = $sth->errorInfo();
-        if ($err[1] == 2006 || $err[1]  == 2013) {
-            $GLOBALS['mysql_instances']['default'] = null;
-        }
-        Helper::log('Database SQL: "' . $sql . '", ErrorInfo: ' . $err[2], Helper::FATAL_ERROR);
-    }
-
-    public function setDB($db_config_key = 'default', $is_readonly = false)
-    {
-        if ('default' == $db_config_key) {
-            $db_config = $GLOBALS['mysql']['master'];
-        } else {
-            if (!empty($GLOBALS['mysql'][$db_config_key])) {
-                $db_config = $GLOBALS['mysql'][$db_config_key];
-            } else {
-                Helper::log("Database Err: Db config '$db_config_key' is not exists!", Helper::FATAL_ERROR);
-            }
-        }
-        if ($is_readonly) {
-            return  $this->_slave_db = $this->_db_instance($db_config, $db_config_key);
-        } else {
-            return  $this->_master_db = $this->_db_instance($db_config, $db_config_key);
-        }
-    }
-
-    private function pdo_ping($dbconn){
-        try{
-            $dbconn->getAttribute(PDO::ATTR_SERVER_INFO);
+            $sth->execute();
         } catch (PDOException $e) {
-            if(strpos($e->getMessage(), 'MySQL server has gone away')!==false){
-                return false;
-            }
+            Logger::log('Database SQL: "' . $sql . '", Error: ' . $e->getMessage(), Helper::FATAL_ERROR);
+            throw $e;
         }
-        return true;
+        return $isQuery ? $sth->fetchAll(PDO::FETCH_ASSOC) : $sth->rowCount();
     }
 
-    private function _db_instance($db_config, $db_config_key)
+    private function pdoType($value): int
     {
-        if(!empty($GLOBALS['mysql_instances'][$db_config_key])) {
-            if(!$this->pdo_ping($GLOBALS['mysql_instances'][$db_config_key])){
-                $GLOBALS['mysql_instances'][$db_config_key] = null;
-            }
+        if (is_int($value)) {
+            return PDO::PARAM_INT;
         }
-        if (empty($GLOBALS['mysql_instances'][$db_config_key])) {
-            try {
-                $GLOBALS['mysql_instances'][$db_config_key] = new PDO('mysql:dbname=' . $db_config['MYSQL_DB'] . ';host=' . $db_config['MYSQL_HOST'] . ';port=' . $db_config['MYSQL_PORT'],
-                                                                      $db_config['MYSQL_USER'], $db_config['MYSQL_PASS'],
-                                                                      array(PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES \'' . $db_config['MYSQL_CHARSET'] . '\''));
-            } catch (PDOException $e) {
-                Helper::log('Database Err: ' . $e->getMessage(), Helper::FATAL_ERROR);
-            }
+        if (is_bool($value)) {
+            return PDO::PARAM_BOOL;
         }
-        return $GLOBALS['mysql_instances'][$db_config_key];
+        if ($value === null) {
+            return PDO::PARAM_NULL;
+        }
+        return PDO::PARAM_STR;
     }
 
-    private function _wherein($sql, $inArray=array())
+    private function master(): PDO
     {
-        foreach ($inArray as $key => $value) {
+        if ($this->_master_db instanceof PDO) {
+            return $this->_master_db;
+        }
+        if (self::$sharedConn instanceof PDO) {
+            return $this->_master_db = self::$sharedConn;
+        }
+        $this->_master_db = self::connection();
+        return $this->_master_db;
+    }
+
+    /**
+     * 切换连接配置。
+     *
+     * @param string $db_config_key 'default' 或配置中的键
+     */
+    public function setDB(string $db_config_key = 'default', bool $is_readonly = false): PDO
+    {
+        if ($db_config_key === 'default') {
+            $config = Env::get('mysql.master', []);
+        } else {
+            $config = Env::get('mysql.' . $db_config_key, []);
+        }
+        if (empty($config)) {
+            throw new RuntimeException("Database config '{$db_config_key}' is not exists");
+        }
+        $pdo = self::createPdo($config);
+        if ($is_readonly) {
+            $this->_slave_db = $pdo;
+        } else {
+            $this->_master_db = $pdo;
+        }
+        return $pdo;
+    }
+
+    /**
+     * 构建 WHERE 条件。
+     *
+     * @param mixed $conditions
+     * @return array{_where:string,_bindParams:array<string,mixed>}
+     */
+    private function _where($conditions): array
+    {
+        $empty = ['_where' => '', '_bindParams' => []];
+        if ($conditions === null || $conditions === '' || $conditions === []) {
+            return $empty;
+        }
+        if (is_string($conditions)) {
+            return ['_where' => ' WHERE ' . $conditions, '_bindParams' => []];
+        }
+        if (!is_array($conditions)) {
+            return $empty;
+        }
+
+        // [sql, params] 形式（含 WHERE IN 占位替换）
+        if (array_is_list($conditions) && count($conditions) >= 2) {
+            [$sql, $params] = $conditions;
+            [$sql, $params] = $this->_wherein((string)$sql, (array)$params);
+            $params = self::normalizeParams($params);
+            return ['_where' => ' WHERE ' . $sql, '_bindParams' => $params];
+        }
+
+        $join = [];
+        $params = [];
+        $index = 0;
+        foreach ($conditions as $key => $value) {
+            $expr = (string)$key;
+            $operator = '=';
+            if (preg_match('/^(.+?)(>=|<=|<>|!=|>|<|=)$/', $expr, $m)) {
+                $expr = $m[1];
+                $operator = $m[2] === '!=' ? '<>' : $m[2];
+            }
+            $format = str_starts_with($expr, '#');
+            $column = ltrim(trim($expr), ':#');
+            if (!Security::isColumn($column)) {
+                throw new InvalidArgumentException("Invalid condition column: {$column}");
+            }
+            if ($format) {
+                // '#field' => 'expr' 形式：表达式由调用方拼好，跳过参数绑定
+                $join[] = $column . ' ' . $operator . ' ' . $value;
+                continue;
+            }
+            if (!Security::isColumn($column)) {
+                throw new InvalidArgumentException("Invalid condition column: {$column}");
+            }
+            $placeholder = ':W_' . $column . '_' . $index;
+            $index++;
+            $join[] = "`{$column}` {$operator} {$placeholder}";
+            $params[$placeholder] = $value;
+        }
+        return ['_where' => ' WHERE ' . implode(' AND ', $join), '_bindParams' => $params];
+    }
+
+    /**
+     * 规范化参数名：确保都以 ':' 开头。
+     *
+     * @param array<int|string,mixed> $params
+     * @return array<string,mixed>
+     */
+    private static function normalizeParams(array $params): array
+    {
+        $out = [];
+        foreach ($params as $key => $value) {
+            $name = is_int($key) ? (string)$key : (string)$key;
+            if (!is_int($key) && !str_starts_with($name, ':')) {
+                $name = ':' . $name;
+            }
+            $out[$name] = $value;
+        }
+        return $out;
+    }
+
+    /**
+     * 展开 SQL 中的 WHERE IN 占位数组。
+     * 形如: ['id IN (:ids)', [':ids' => [1,2,3]]]
+     *
+     * @param array<int|string,mixed> $params
+     * @return array{0:string,1:array<string,mixed>}
+     */
+    private function _wherein(string $sql, array $params): array
+    {
+        foreach ($params as $key => $value) {
             if (!is_array($value)) {
                 continue;
             }
-            $itemSql = [];
-            unset($inArray[$key]);
-            foreach ($value as $k => $item) {
-                $itemKey = "{$key}_{$k}";
-                array_push($itemSql, $itemKey);
-                $inArray[$itemKey] = $item;
+            $paramKey = is_int($key) ? (string)$key : ':' . ltrim((string)$key, ':');
+            $base = substr($paramKey, 1);
+            if ($base === '') {
+                continue;
             }
-            $sql = str_replace($key, implode(',', $itemSql), $sql);
-        }
-        return [$sql, $inArray];
-    }
-
-    private function _where($conditions)
-    {
-        $result = array("_where" => " ", "_bindParams" => array());
-        if (empty($conditions)) {
-            return $result;
-        }
-        if (is_array($conditions) && !empty($conditions)) {
-            $sql = null;
-            $join = array();
-            if (array_values($conditions) === $conditions) {
-                list($sql, $conditions) = $this->_wherein($conditions[0], $conditions[1]);
-               // $innerJoin = $conditions[2] ?? [];
-            } else {
-                foreach ($conditions as $key => $condition) {
-                    $optStr = substr($key, strlen($key) - 1, 1);
-                    if ($optStr == '>' ) {
-                        $optStr2 = substr($key, strlen($key) - 1, 2);
-                        if($optStr2 == '<>'){
-                            $optStr = $optStr2;
-                        }
-                        unset($conditions[$key]);
-                        $key = str_replace($optStr, '', $key);
-                    }else if ($optStr == '=' ) {
-                        $optStr2 = substr($key, strlen($key) - 1, 2);
-                        if($optStr2 == '>=' || $optStr2 == '<='){
-                            $optStr = $optStr2;
-                        }
-                        unset($conditions[$key]);
-                        $key = str_replace($optStr, '', $key);
-                    } else if ($optStr == '<') {
-                        unset($conditions[$key]);
-                        $key = str_replace($optStr, '', $key);
-                    } else {
-                        $optStr = '=';
-                    }
-                    if (substr($key, 0, 1) != ":") {
-                        unset($conditions[$key]);
-                        $conditions[":" . $key] = $condition;
-                    }
-                    $join[] = "`{$key}`{$optStr} :{$key}";
-                }
-                if (!$sql) {
-                    $sql = join(" AND ", $join);
-                }
+            if (empty($value)) {
+                $sql = preg_replace('/(?<![A-Za-z0-9_])' . preg_quote($paramKey, '/') . '(?![A-Za-z0-9_])/', 'NULL', $sql);
+                unset($params[$key]);
+                continue;
             }
-            $result["_where"] = " WHERE " . $sql;
-//            if(isset($innerJoin) && $innerJoin){
-//                $result["_where"] = " AS a INNER JOIN {$GLOBALS['prefix']}{$innerJoin[0]} AS b ON ".
-//                    "a.{$innerJoin[1]} = b.{$innerJoin[2]}".$result["_where"];
-//            }
-            $result["_bindParams"] = $conditions;
-        } else {
-            $result["_where"] = " WHERE " . $conditions;
-            $result["_bindParams"] = array();
+            $placeholders = [];
+            foreach (array_values($value) as $i => $item) {
+                $newKey = $base . '_' . $i;
+                $placeholders[] = ':' . $newKey;
+                $params[$newKey] = $item;
+            }
+            unset($params[$key]);
+            $sql = preg_replace('/(?<![A-Za-z0-9_])' . preg_quote($paramKey, '/') . '(?![A-Za-z0-9_])/', implode(',', $placeholders), $sql, 1);
         }
-        return $result;
+        return [$sql, $params];
     }
 }

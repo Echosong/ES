@@ -8,12 +8,15 @@ $config = array(
         'a' => 'index', //action 默认值,
         'isRewrite' => true //是否开启伪静态 .htaccess 文件配置
     ),
-    'debug' => true,
+    'debug' => false,
     'plugins' => ['include', 'plugin'], //扩展目录
     'static' => "res",
+    'appRoot' => '/', // 应用根路径，子目录部署时形如 '/es'
     'logPath' => 'logs', //日志路径，请保证路径权限可写
+    'logKeepDays' => 7,
     'startSession' => false, //session 默认不开启
-    'limitMax' => 1000 //保护数据库以免一失误导致大查询
+    'limitMax' => 1000, //保护数据库以免一失误导致大查询
+    'baseHost' => '', // 为空时回落 HTTP_HOST；生产建议固定域名，防 Host 头注入
 );
 
 $dbb = array(
@@ -25,16 +28,16 @@ $dbb = array(
             'MYSQL_USER' => 'root',
             'MYSQL_DB' => 'db_yxbd',
             'MYSQL_PASS' => '',
-            'MYSQL_CHARSET' => 'utf8',
+            'MYSQL_CHARSET' => 'utf8mb4',
         ],
-        //从库可以加入多个实例
+        //从库可以加入多个实例（可选）
         'slave' => [
             'MYSQL_HOST' => '127.0.0.1',
             'MYSQL_PORT' => '3306',
             'MYSQL_USER' => 'root',
             'MYSQL_DB' => 'db_yxbd',
             'MYSQL_PASS' => '123456',
-            'MYSQL_CHARSET' => 'utf8',
+            'MYSQL_CHARSET' => 'utf8mb4',
         ]
     ],
     'prefix' => 'tb_',
