@@ -19,8 +19,26 @@ class PostController extends BaseController
     public function getIndex(): void
     {
         $page = max(1, (int)Helper::request('page', 1));
-        $items = $this->posts->findAll([], 'id desc', '*', [$page, 15, 5]);
-        $this->assign(['items' => $items, 'pager' => $this->posts->page, 'adminName' => $this->adminUser()['username']]);
+        $keyword = trim((string)Helper::request('keyword', ''));
+        $where = '1 = 1';
+        $params = [];
+        if ($keyword !== '') {
+            $where = '(title LIKE :kw OR tags LIKE :kw2)';
+            $like = '%' . $keyword . '%';
+            $params = ['kw' => $like, 'kw2' => $like];
+        }
+        $count = $this->posts->query('SELECT COUNT(*) AS M_COUNTER FROM ' . $this->posts->table_name . ' WHERE ' . $where, $params);
+        $pager = $this->posts->pager($page, 15, 5, (int)($count[0]['M_COUNTER'] ?? 0));
+        $items = $pager['total_count'] > 0
+            ? $this->posts->query('SELECT * FROM ' . $this->posts->table_name . ' WHERE ' . $where
+                . ' ORDER BY is_top DESC, id DESC LIMIT ' . (int)$pager['offset'] . ',' . (int)$pager['limit'], $params)
+            : [];
+        $this->assign([
+            'items' => $items ?: [],
+            'pager' => $pager,
+            'keyword' => $keyword,
+            'adminName' => $this->adminUser()['username'],
+        ]);
         $this->display('post/index.php');
     }
 
@@ -34,7 +52,7 @@ class PostController extends BaseController
     {
         $data = $this->validate();
         if (is_string($data)) {
-            $this->assign(['post' => null, 'error' => $data]);
+            $this->assign(['post' => $this->postedFormData(), 'error' => $data]);
             $this->display('post/form.php');
             return;
         }
@@ -42,6 +60,7 @@ class PostController extends BaseController
         $data['author'] = $this->adminUser()['username'];
         $data['created_at'] = $now;
         $data['updated_at'] = $now;
+        $data['views'] = 0;
         $this->posts->create($data);
         Response::redirect(Helper::url('post', 'index'));
     }
@@ -66,14 +85,7 @@ class PostController extends BaseController
         }
         $data = $this->validate();
         if (is_string($data)) {
-            $this->assign([
-                'post' => array_merge($post, [
-                    'title' => (string)Helper::request('title', ''),
-                    'content' => (string)Helper::request('content', ''),
-                    'status' => (int)Helper::request('status', 1),
-                ]),
-                'error' => $data,
-            ]);
+            $this->assign(['post' => array_merge($post, $this->postedFormData()), 'error' => $data]);
             $this->display('post/form.php');
             return;
         }
@@ -90,6 +102,22 @@ class PostController extends BaseController
     }
 
     /**
+     * 回填表单数据。
+     */
+    private function postedFormData(): array
+    {
+        return [
+            'title' => (string)Helper::request('title', ''),
+            'summary' => (string)Helper::request('summary', ''),
+            'content' => (string)Helper::request('content', ''),
+            'cover' => (string)Helper::request('cover', ''),
+            'tags' => (string)Helper::request('tags', ''),
+            'status' => (int)Helper::request('status', 1),
+            'is_top' => (int)Helper::request('is_top', 0),
+        ];
+    }
+
+    /**
      * 校验表单，成功返回数据数组，失败返回错误消息。
      *
      * @return array<string,mixed>|string
@@ -98,7 +126,6 @@ class PostController extends BaseController
     {
         $title = trim((string)Helper::request('title', ''));
         $content = trim((string)Helper::request('content', ''));
-        $status = (int)Helper::request('status', 1) === 1 ? 1 : 0;
         if ($title === '') {
             return '标题不能为空';
         }
@@ -108,6 +135,19 @@ class PostController extends BaseController
         if ($content === '') {
             return '内容不能为空';
         }
-        return ['title' => $title, 'content' => $content, 'status' => $status];
+        $tags = trim((string)Helper::request('tags', ''));
+        $tags = implode(',', array_values(array_unique(array_filter(array_map(
+            static fn($t) => preg_replace('/[\s,，]+/u', '', trim($t)),
+            preg_split('/[,，]/u', $tags) ?: []
+        )))));
+        return [
+            'title' => $title,
+            'summary' => trim((string)Helper::request('summary', '')),
+            'content' => $content,
+            'cover' => trim((string)Helper::request('cover', '')),
+            'tags' => $tags,
+            'status' => (int)Helper::request('status', 1) === 1 ? 1 : 0,
+            'is_top' => (int)Helper::request('is_top', 0) === 1 ? 1 : 0,
+        ];
     }
 }

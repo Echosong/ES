@@ -32,7 +32,7 @@ class LoginController extends BaseController
         session_regenerate_id(true);
         $_SESSION['admin_id'] = (int)$row['id'];
         $_SESSION['admin_name'] = $row['username'];
-        Response::redirect(Helper::url('post', 'index'));
+        Response::redirect(Helper::url('dashboard', 'index'));
     }
 
     public function getLogout(): void
