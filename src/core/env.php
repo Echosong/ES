@@ -8,8 +8,8 @@
 class Env
 {
     /** @var array<string,mixed> */
-    private static array $config = [];
-    private static bool $loaded = false;
+    private static $config = [];
+    private static $loaded = false;
 
     /**
      * 加载配置数组（合并到已有配置，不覆盖已有键）。

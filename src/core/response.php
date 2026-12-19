@@ -88,14 +88,14 @@ class Response
 
     private static function defaultMessage(int $code): string
     {
-        return match (true) {
-            $code === 400 => 'Bad Request',
-            $code === 401 => 'Unauthorized',
-            $code === 403 => 'Forbidden',
-            $code === 404 => 'Not Found',
-            $code === 405 => 'Method Not Allowed',
-            $code === 500 => 'Internal Server Error',
-            default => 'Error',
-        };
+        $map = [
+            400 => 'Bad Request',
+            401 => 'Unauthorized',
+            403 => 'Forbidden',
+            404 => 'Not Found',
+            405 => 'Method Not Allowed',
+            500 => 'Internal Server Error',
+        ];
+        return $map[$code] ?? 'Error';
     }
 }
